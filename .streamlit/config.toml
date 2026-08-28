@@ -1,0 +1,6 @@
+[theme]
+primaryColor = "#00FFA3"             # Neon Mint accent for buttons and links
+backgroundColor = "#0E1117"          # Deep dark background
+secondaryBackgroundColor = "#1F2937" # Slightly lighter dark gray for sidebars and cards
+textColor = "#F3F4F6"                # Crisp, readable white text
+font = "sans serif"
