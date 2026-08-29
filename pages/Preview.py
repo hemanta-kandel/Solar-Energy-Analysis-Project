@@ -7,13 +7,6 @@ root_path = os.path.dirname(current_dir)
 if root_path not in sys.path:
     sys.path.append(root_path)
 
-from Overview import (
-    plant1_dataframe,
-    plant1_weather_dataframe,
-    plant2_dataframe,
-    plant2_weather_dataframe,
-)
-
 import numpy as np 
 import pandas as pd 
 import matplotlib.pyplot as plt 
@@ -22,9 +15,20 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import r2_score, mean_absolute_error
 import streamlit as st
 
+from data_loader import (
+    load_plant1_dataframe,
+    load_plant1_weather_dataframe,
+    load_plant2_dataframe,
+    load_plant2_weather_dataframe,
+    get_aligned_training_data,
+)
+
 st.title('Project Result')
 
-combine = plant1_dataframe, plant1_weather_dataframe, plant2_dataframe, plant2_weather_dataframe
+plant1_dataframe = load_plant1_dataframe()
+plant1_weather_dataframe = load_plant1_weather_dataframe()
+plant2_dataframe = load_plant2_dataframe()
+plant2_weather_dataframe = load_plant2_weather_dataframe()
 
 def pandas_work():
     st.header('Data set overview')
@@ -54,25 +58,8 @@ def numpy_work():
     mean_plant2_weather_module = np.mean(plant2_weather_dataframe['MODULE_TEMPERATURE'])
     mean_plant2_weather_irradiation = np.mean(plant2_weather_dataframe['IRRADIATION'])
 
-    data = [
-        {
-            'Plant': 'Plant 1',
-            'Mean_Yield': mean_plant1_yield,
-            'Mean_Ambient_Temp': mean_plant1_weather_ambient,
-            'Mean_Module_Temp': mean_plant1_weather_module,
-            'Mean_Irradiation': mean_plant1_weather_irradiation
-        },
-        {
-            'Plant': 'Plant 2',
-            'Mean_Yield': mean_plant2_yield,
-            'Mean_Ambient_Temp': mean_plant2_weather_ambient,
-            'Mean_Module_Temp': mean_plant2_weather_module,
-            'Mean_Irradiation': mean_plant2_weather_irradiation
-        }
-     ]
-
     st.write("Plant 1 mean data :------------------ ")
-    st.write("Plant 1 Yield mean : ",mean_plant1_yield)
+    st.write("Plant 1 Yield mean : ", mean_plant1_yield)
     st.write("Plant 1 Ambient mean Temperature : ", mean_plant1_weather_ambient)
     st.write("Plant 1 Module mean Temperature :  ", mean_plant1_weather_module)
     st.write("Plant 1 Irradiation mean per unit : ", mean_plant1_weather_irradiation)
@@ -87,100 +74,58 @@ def Plottingwork():
     st.header("Plotting Data")
 
     # Plant 1 Chart
-    fig1, axs1 = plt.subplots()
+    fig1, axs1 = plt.subplots(figsize=(10, 4))
     xforplot1 = plant1_weather_dataframe["AMBIENT_TEMPERATURE"]
-    axs1.plot(xforplot1)
+    axs1.plot(xforplot1, color="orange")
     axs1.set_title("Plant 1 Ambient Temperature")
+    axs1.set_xlabel("Observation Index")
+    axs1.set_ylabel("Ambient Temp (°C)")
     st.pyplot(fig1)
+    plt.close(fig1)
 
     # Plant 2 Chart
-    fig2, axs2 = plt.subplots()
+    fig2, axs2 = plt.subplots(figsize=(10, 4))
     xforplot2 = plant2_weather_dataframe["AMBIENT_TEMPERATURE"]
-    axs2.plot(xforplot2)
+    axs2.plot(xforplot2, color="blue")
     axs2.set_title("Plant 2 Ambient Temperature")
+    axs2.set_xlabel("Observation Index")
+    axs2.set_ylabel("Ambient Temp (°C)")
     st.pyplot(fig2)
+    plt.close(fig2)
 
-import numpy as np
-import pandas as pd
-import streamlit as st
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_absolute_error, r2_score
-from sklearn.model_selection import train_test_split
-
-
-def Training():
-    st.header("Machine Learning Model Training")
-
-    # 1. Standardize timestamp columns to datetime objects across all dataframes
-    for df in [
-        plant1_dataframe,
-        plant2_dataframe,
-        plant1_weather_dataframe,
-        plant2_weather_dataframe,
-    ]:
-        if "DATE_TIME" in df.columns:
-            df["DATE_TIME"] = pd.to_datetime(df["DATE_TIME"])
-
-    # 2. Merge Plant 1 Yield and Weather together
-    p1 = pd.merge(
-        plant1_dataframe[["DATE_TIME", "TOTAL_YIELD"]],
-        plant1_weather_dataframe[["DATE_TIME", "MODULE_TEMPERATURE"]],
-        on="DATE_TIME",
-        how="inner",
-    ).rename(
-        columns={
-            "TOTAL_YIELD": "P1_YIELD",
-            "MODULE_TEMPERATURE": "P1_MOD_TEMP",
-        }
-    )
-
-    # 3. Merge Plant 2 Yield and Weather together
-    p2 = pd.merge(
-        plant2_dataframe[["DATE_TIME", "TOTAL_YIELD"]],
-        plant2_weather_dataframe[["DATE_TIME", "MODULE_TEMPERATURE"]],
-        on="DATE_TIME",
-        how="inner",
-    ).rename(
-        columns={
-            "TOTAL_YIELD": "P2_YIELD",
-            "MODULE_TEMPERATURE": "P2_MOD_TEMP",
-        }
-    )
-
-    # 4. Master Merge: Align both plants together by their mutual timestamps
-    # This completely eliminates row count mismatches across all files
-    master_df = pd.merge(p1, p2, on="DATE_TIME", how="inner")
-
-    # 5. Extract features (X) and targets (Y) safely from the single master dataset
+@st.cache_resource(show_spinner="Training Machine Learning Model...")
+def train_rf_model():
+    master_df = get_aligned_training_data()
     xvalue = master_df[["P1_YIELD", "P2_YIELD"]].values
     yvalue = master_df[["P1_MOD_TEMP", "P2_MOD_TEMP"]].values
 
-    st.write(
-        f"Master dataset successfully aligned! Total shared rows: **{xvalue.shape[0]}**"
-    )
-
-    # 6. Split data
     xtrain, xtest, ytrain, ytest = train_test_split(
         xvalue, yvalue, test_size=0.2, random_state=42
     )
 
-    # 7. Train model
-    model = RandomForestRegressor(random_state=42)
+    model = RandomForestRegressor(n_estimators=100, random_state=42)
     model.fit(xtrain, ytrain)
 
-    # 8. Predict and evaluate
     predict_model = model.predict(xtest)
+    model_r2 = float(r2_score(ytest, predict_model))
+    mae = float(mean_absolute_error(ytest, predict_model))
+
+    return xvalue.shape[0], predict_model[:5], model_r2, mae
+
+def Training():
+    st.header("Machine Learning Model Training")
+
+    total_rows, sample_preds, model_r2, mae = train_rf_model()
+
+    st.write(
+        f"Master dataset successfully aligned! Total shared rows: **{total_rows}**"
+    )
 
     st.subheader("Model Training Output")
-    st.write("Sample Predictions:", predict_model[:5])
-
-    model_r2 = r2_score(ytest, predict_model)
+    st.write("Sample Predictions (Plant 1 & 2 Module Temp):", sample_preds)
     st.write(f"The model R² Score: **{model_r2:.4f}**")
-
-    mae = mean_absolute_error(ytest, predict_model)
     st.write(f"Average Prediction Error (MAE): **{mae:.2f}°C**")
 
-    
 pandas_work()
 numpy_work()
 Plottingwork()
