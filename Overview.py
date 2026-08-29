@@ -1,22 +1,32 @@
-import pandas as pd 
-import numpy as np 
+import os
+import json
+import streamlit as st
+import pandas as pd
+import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.model_selection import train_test_split
-import streamlit as st
-import os 
-import json
 
-# Try loading datasets gracefully in case files are missing locally
+from data_loader import (
+    load_plant1_dataframe,
+    load_plant1_weather_dataframe,
+    load_plant2_dataframe,
+    load_plant2_weather_dataframe,
+    BASE_DIR,
+)
+
+# Load cached datasets
 try:
-    # Force the 'python' engine to avoid Python 3.14 C-parser conflicts
-    plant1_dataframe = pd.read_csv('Plant_1_Generation_Data.csv', engine='python')
-    plant1_weather_dataframe = pd.read_csv('Plant_1_Weather_Sensor_Data.csv', engine='python')
-    plant2_dataframe = pd.read_csv('Plant_2_Generation_Data.csv', engine='python')
-    plant2_weather_dataframe = pd.read_csv('Plant_2_Weather_Sensor_Data.csv', engine='python')
-    
-except FileNotFoundError as e:
-    st.sidebar.warning(f"Data file missing: {e.filename}")
+    plant1_dataframe = load_plant1_dataframe()
+    plant1_weather_dataframe = load_plant1_weather_dataframe()
+    plant2_dataframe = load_plant2_dataframe()
+    plant2_weather_dataframe = load_plant2_weather_dataframe()
+except Exception as e:
+    st.sidebar.warning(f"Data loading issue: {e}")
+    plant1_dataframe = pd.DataFrame()
+    plant1_weather_dataframe = pd.DataFrame()
+    plant2_dataframe = pd.DataFrame()
+    plant2_weather_dataframe = pd.DataFrame()
 
 st.sidebar.title('Navigator')
 
@@ -31,16 +41,15 @@ def BasicTask():
 for_some_reason_sidebar()
 BasicTask()
 
-DATA_FILE = "reviews.json"
+DATA_FILE = os.path.join(BASE_DIR, "reviews.json")
 
 def load_reviews():
     if os.path.exists(DATA_FILE) and os.path.getsize(DATA_FILE) > 0:
         try:
-            with open(DATA_FILE, "r") as f:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                # Force checking that data is explicitly a list to prevent Index/Key errors
                 return data if isinstance(data, list) else []
-        except (json.JSONDecodeError, TypeError):
+        except (json.JSONDecodeError, TypeError, OSError):
             return []
     return []
 
@@ -48,17 +57,18 @@ def save_review(name, rating, comment):
     reviews = load_reviews()
     new_review = {"name": name, "rating": rating, "comment": comment}
     reviews.append(new_review)
-    with open(DATA_FILE, "w") as f:
-        json.dump(reviews, f, indent=4)
-        
+    try:
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(reviews, f, indent=4)
+    except OSError as e:
+        st.error(f"Could not persist review: {e}")
+
 st.title("Share Your Website Visiting  Experiences : Reviews")
 
-# Using Streamlit session state to manage dynamic review rendering safely across fragments
 if "review_submitted" not in st.session_state:
     st.session_state.review_submitted = False
 
-@st.fragment
-def review_form_fragment():
+def render_review_form():
     with st.form(key="review_form", clear_on_submit=True):
         st.subheader("Leave a Review")
         user_name = st.text_input("Your Name")
@@ -71,26 +81,21 @@ def review_form_fragment():
             save_review(user_name, rating, comment)
             st.toast("Review saved successfully!")
             st.session_state.review_submitted = True
-            # Safely triggers a rerun of the entire app context, updating the historical list below
-            st.meta_rerun() if hasattr(st, "meta_rerun") else st.rerun()
+            st.rerun()
         else:
             st.error("Please fill out all fields.")
 
-# Render the fast form component
-review_form_fragment()
+render_review_form()
 
 st.divider()
 st.subheader("All-Time Reviews")
 
 all_reviews = load_reviews()
 
-# Bulletproof structural check before index traversal
 if not all_reviews or not isinstance(all_reviews, list):
     st.info("No reviews yet.")
 else:
-    # Use reliable slice syntax [::-1] instead of reversed() to guarantee safe indexing output
     for review in all_reviews[::-1]:
-        # Graceful fallback values preventing missing key errors inside the dictionary
         name = review.get('name', 'Anonymous')
         rating = review.get('rating', 'N/A')
         comment = review.get('comment', '')
